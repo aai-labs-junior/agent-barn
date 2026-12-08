@@ -132,10 +132,11 @@ def test_file_delivery_policy_md_is_runtime_neutral():
 # --- build_scheduled_runs_policy_md --------------------------------------------
 
 
-def test_scheduled_runs_policy_md_keeps_the_silence_markers():
+def test_scheduled_runs_policy_md_names_only_the_shared_silence_marker():
     md = build_scheduled_runs_policy_md()
-    for marker in ("[SILENT]", "SILENT", "NO_REPLY", "NO REPLY", "HEARTBEAT_OK"):
-        assert marker in md
+    for marker in ("[SILENT]", "`SILENT`", "NO REPLY", "HEARTBEAT_OK"):
+        assert marker not in md
+    assert "exactly `NO_REPLY` and nothing else" in md
 
 
 def test_scheduled_runs_policy_md_does_not_route_sends_through_the_deprecated_client():

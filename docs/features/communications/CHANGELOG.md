@@ -14,6 +14,11 @@ Related context: [Agents](../agents.md), [Activity and Ingest](../activity-and-i
 
 ## Changes
 
+### AF-376 — Use one scheduled-run silence token
+
+- Fixed: the generated `AGENTS.md` tells both runtimes to use only `NO_REPLY` for empty scheduled runs. Native delivery of reportable content and existing destination rules are unchanged.
+- Rollout: Agents receive the updated guidance the next time they start with the updated API.
+
 ### 2026-10-07 — Reserve new runtime image versions — [PR #263](https://github.com/aai-labs/agent-barn/pull/263)
 
 - Versioned: Hermes `0.2.7` and OpenClaw `0.7.4` give the cleanup builds fresh immutable image tags. Hermes removes the installed completion bridge patch; both runtime versions advance for the requested rollout.

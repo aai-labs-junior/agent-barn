@@ -3618,6 +3618,24 @@ def test_start_agent_injects_role_scope_policy_into_agents_md_hermes():
             assert_that(agents_md, contains_string("out of scope"))
 
 
+@pytest.mark.parametrize("agent_type", [AgentType.OPENCLAW, AgentType.HERMES])
+def test_start_agent_injects_the_shared_scheduled_silence_marker(agent_type: AgentType) -> None:
+    with given([*_GIVEN_WITH_HERMES_IMAGE, there_is_an_agent(agent_type=agent_type)]) as context:
+        client: TestClient = context.client
+        k8s: MagicMock = context.injector.get(KubernetesClient)
+
+        with when("the Agent starts"):
+            response = client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
+
+        with then("the generated Scheduled runs section prescribes only NO_REPLY for silence"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+            agents_md = k8s.create_config_map.call_args.args[1].data["AGENTS.md"]
+            scheduled_runs = agents_md.partition("\n## Scheduled runs\n")[2].split("\n## ", 1)[0]
+            assert_that(scheduled_runs, contains_string("exactly `NO_REPLY` and nothing else"))
+            for marker in ("[SILENT]", "`SILENT`", "NO REPLY", "HEARTBEAT_OK"):
+                assert_that(scheduled_runs, is_not(contains_string(marker)))
+
+
 def test_start_agent_no_integrations_omits_integrations_block():
     with given([*_GIVEN, there_is_an_agent()]) as context:
         client: TestClient = context.client
