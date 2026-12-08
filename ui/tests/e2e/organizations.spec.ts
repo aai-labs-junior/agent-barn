@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { DashboardPage } from "../pages/dashboard-page.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
 import {
   ORG_A_ID,
@@ -246,6 +247,38 @@ test.describe("Organization detail — delete", () => {
 
     await expect(page.getByText(/organization deleted/i)).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`${ORGS_URL}$`));
+  });
+
+  test("removes the deleted organization from the switcher without reloading", async ({ page }) => {
+    const owner = userWithOrgMemberships();
+    await data.users.interceptGetUserContextRequest({ userContext: owner });
+    await data.organizations.interceptDeleteOrganization({
+      onDeleted: () => {
+        owner.organization_users = owner.organization_users.filter(
+          (membership) => membership.organization_id !== ORG_A_ID,
+        );
+      },
+    });
+
+    const dashboard = new DashboardPage(page);
+    await page.goto(DETAIL_URL);
+    const initialDocument = await page.evaluateHandle(() => document);
+    await dashboard.organizationSwitcher().click();
+    await expect(dashboard.organizationOption("AAI Labs")).toBeVisible();
+    await expect(dashboard.organizationOption("Globex")).toBeVisible();
+    await dashboard.organizationSwitcher().click();
+
+    await page.getByRole("button", { name: /delete organization/i }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel(/confirm organization name/i).fill("AAI Labs");
+    await dialog.getByRole("button", { name: /delete organization/i }).click();
+
+    await expect(page.getByText(/organization deleted/i)).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`${ORGS_URL}$`));
+    await dashboard.organizationSwitcher().click();
+    await expect(dashboard.organizationOption("Globex")).toBeVisible();
+    await expect(dashboard.organizationOption("AAI Labs")).toHaveCount(0);
+    expect(await initialDocument.evaluate((initial) => initial === document)).toBe(true);
   });
 });
 

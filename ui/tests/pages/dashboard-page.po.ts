@@ -23,4 +23,12 @@ export class DashboardPage {
   searchInput(name: string | RegExp): Locator {
     return this.page.getByRole("textbox", { name });
   }
+
+  organizationSwitcher(): Locator {
+    return this.page.locator('button[aria-haspopup="listbox"]');
+  }
+
+  organizationOption(name: string): Locator {
+    return this.page.getByRole("listbox").getByRole("option", { name, exact: true });
+  }
 }

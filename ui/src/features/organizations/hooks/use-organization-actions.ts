@@ -43,6 +43,8 @@ export function useDeleteOrganization() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: organizationsKey.lists() });
       void queryClient.invalidateQueries({ queryKey: platformOrganizationsKey.lists() });
+      // The switcher uses current-user memberships, not the organization lists.
+      return queryClient.invalidateQueries({ queryKey: currentUserContextKey.all });
     },
   });
 }
