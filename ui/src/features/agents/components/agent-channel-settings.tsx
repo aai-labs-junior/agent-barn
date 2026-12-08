@@ -1386,8 +1386,8 @@ export function AgentChannelSettings({
                               className="mb-3 mt-0 text-xs"
                               style={{ color: "var(--ink-3)" }}
                             >
-                              Leave every credential blank to keep the encrypted
-                              credentials already stored.
+                              Fill in only the credentials you want to replace. Blank fields keep their saved
+                              values. If the saved credentials can’t be read, fill in every field.
                             </p>
                             <div className="flex w-full flex-col gap-3">
                               <SchemaFields

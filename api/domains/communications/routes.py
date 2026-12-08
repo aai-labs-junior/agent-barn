@@ -3,12 +3,16 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from fastapi_injector import Injected
 
 from api.domains.agents.sharepoint_service import SharePointService
 from api.domains.auth.models import CurrentUserContext
 from api.domains.auth.utils import get_current_user
 from api.domains.communications.agentbarn_telegram_service import AgentBarnTelegramService
+from api.domains.communications.configuration_errors import configuration_error_detail
 from api.domains.communications.models import (
     CommunicationConnectionCreate,
     CommunicationConnectionRead,
@@ -30,7 +34,25 @@ from api.domains.communications.models import (
 from api.domains.communications.service import MAX_DIAGNOSTICS_WINDOW_DAYS, CommunicationsService
 from api.infrastructure.shared.models import PaginatedItems
 
+
+class CredentialSafeRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def safe_handler(request):
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                return JSONResponse(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    content={"detail": configuration_error_detail(exc.errors(), "request")},
+                )
+
+        return safe_handler
+
+
 communications_router = APIRouter(
+    route_class=CredentialSafeRoute,
     prefix="/organizations/{organization_id}",
     tags=["communications"],
 )
@@ -143,8 +165,15 @@ def update_communication_connection(
     service: Annotated[CommunicationsService, Injected(CommunicationsService)],
     sharepoint: Annotated[SharePointService, Injected(SharePointService)],
 ):
-    sharepoint.refuse_swapping_teams_app(agent_id, connection_id, data.credentials, context)
-    return service.update_connection(agent_id, connection_id, data, context)
+    return service.update_connection(
+        agent_id,
+        connection_id,
+        data,
+        context,
+        check_credentials=lambda credentials: sharepoint.refuse_swapping_teams_app(
+            agent_id, connection_id, credentials, context
+        ),
+    )
 
 
 @communications_router.delete(

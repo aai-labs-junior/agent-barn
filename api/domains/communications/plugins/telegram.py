@@ -1,7 +1,9 @@
 from typing import Protocol
 
 from pydantic import Field, model_validator
+from pydantic_core import PydanticCustomError
 
+from api.domains.communications.configuration_errors import ConfigurationProblem
 from api.domains.communications.models import (
     CredentialUniquenessScope,
     PlatformCapability,
@@ -65,8 +67,10 @@ class TelegramSettings(PlatformSettings):
 
     @model_validator(mode="after")
     def require_allowed_listen_in_groups(self) -> TelegramSettings:
-        if self.group_policy == "allowlist" and (outside := set(self.listen_in_chat_ids) - set(self.allowed_chat_ids)):
-            raise ValueError(f"Listen-in groups must also be Allowed groups: {', '.join(sorted(outside))}")
+        if self.group_policy == "allowlist" and (set(self.listen_in_chat_ids) - set(self.allowed_chat_ids)):
+            raise PydanticCustomError(
+                "listen_in_not_allowed", "listen_in_chat_ids: Listen-in groups must also be Allowed groups"
+            )
         return self
 
 
@@ -125,15 +129,16 @@ class TelegramPlatformPlugin(PlatformPlugin):
         # token's prefix and survives a token revoke, so it is what is compared.
         shared_bot_id = self._shared_bot_token.strip().split(":", 1)[0]
         if shared_bot_id and credentials.bot_token.strip().split(":", 1)[0] == shared_bot_id:
-            raise ValueError(
+            raise ConfigurationProblem(
+                "bot_token",
                 "This is Agent Barn's own Telegram bot. Create a bot of your own with @BotFather, "
-                "or use Agent Barn Telegram instead."
+                "or use Agent Barn Telegram instead.",
             )
         if self._skip_validation:
             return "validation-skipped"
-        ok, reason, bot_info = validate_bot_token(credentials.bot_token)
+        ok, _, bot_info = validate_bot_token(credentials.bot_token)
         if not ok:
-            raise ValueError(reason)
+            raise ConfigurationProblem("bot_token", "Could not verify the Telegram bot token")
         username = bot_info.get("username", "")
         return f"@{username}" if username else None
 

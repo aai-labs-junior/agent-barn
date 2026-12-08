@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from api.domains.communications.configuration_errors import ConfigurationProblem
 from api.domains.communications.models import (
     CommunicationPolicyDisposition,
     CredentialUniquenessScope,
@@ -157,7 +158,12 @@ class PlatformPlugin(ABC):
         credentials = self.credentials_model.model_validate(raw_credentials)
         external_identity = self.validate_external(settings, credentials)
         if isinstance(settings, NativeHomeDeliverySettings) and settings.default_delivery_target is not None:
-            self.resolve_outbound_target(settings, credentials, settings.default_delivery_target)
+            try:
+                self.resolve_outbound_target(settings, credentials, settings.default_delivery_target)
+            except PermissionError:
+                raise ConfigurationProblem(
+                    "default_delivery_target.recipient", "Not allowed by this Connection"
+                ) from None
         fingerprint = self.credential_fingerprint(credentials)
         return ValidatedConnectionConfiguration(
             settings=settings.model_dump(mode="json"),

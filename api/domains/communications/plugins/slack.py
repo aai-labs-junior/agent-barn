@@ -3,7 +3,9 @@ from typing import Protocol
 from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 
+from api.domains.communications.configuration_errors import ConfigurationProblem
 from api.domains.communications.models import (
     ConversationLocation,
     CredentialUniquenessScope,
@@ -18,6 +20,7 @@ from api.domains.communications.plugins.base import (
     PlatformSettings,
 )
 from api.infrastructure.slack.client import SlackClient
+from api.infrastructure.slack.errors import APP_TOKEN_ERRORS, BOT_TOKEN_ERRORS
 
 
 class SlackValidationConfig(Protocol):
@@ -98,18 +101,24 @@ class SlackSettings(NativeHomeDeliverySettings, PlatformSettings):
         if not isinstance(value, str):
             return value
         url = value.strip()
-        parts = urlsplit(url)
+        invalid_url = "Custom Slack server must be an https URL without credentials or a query"
+        try:
+            parts = urlsplit(url)
+        except ValueError:
+            raise PydanticCustomError("custom_slack_url", invalid_url) from None
         if parts.scheme != "https" or not parts.hostname or parts.username or parts.password or parts.query:
-            raise ValueError("Custom Slack server must be an https URL without credentials or a query")
+            raise PydanticCustomError("custom_slack_url", invalid_url)
         host = parts.hostname.lower().rstrip(".")
         if host == "slack.com" or host.endswith(".slack.com"):
-            raise ValueError("Leave Custom Slack server empty to use Slack itself")
+            raise PydanticCustomError("custom_slack_url", "Leave Custom Slack server empty to use Slack itself")
         return url.rstrip("/") + "/"
 
     @model_validator(mode="after")
     def require_allowed_listen_in_channels(self) -> SlackSettings:
-        if self.group_policy == "allowlist" and (outside := set(self.listen_in_channel_ids) - set(self.channel_ids)):
-            raise ValueError(f"Listen-in channels must also be Allowed channels: {', '.join(sorted(outside))}")
+        if self.group_policy == "allowlist" and (set(self.listen_in_channel_ids) - set(self.channel_ids)):
+            raise PydanticCustomError(
+                "listen_in_not_allowed", "listen_in_channel_ids: Listen-in channels must also be Allowed channels"
+            )
         return self
 
 
@@ -141,7 +150,9 @@ def _resolve_unique_name(entries: list[dict], recipient: str, *, fields: tuple[s
         if any(str(entry.get(field) or "").lstrip("#@").casefold() == name for field in fields)
     }
     if len(matches) != 1:
-        raise ValueError("Unknown or ambiguous target; use its provider ID")
+        raise ConfigurationProblem(
+            "default_delivery_target.recipient", "Unknown or ambiguous target; use its provider ID"
+        )
     return matches.pop()
 
 
@@ -193,7 +204,7 @@ class SlackPlatformPlugin(PlatformPlugin):
         client = SlackClient(credentials.bot_token, api_url=settings.api_url)
         recipient = request.recipient
         if request.thread_id and not re.fullmatch(r"[0-9]+\.[0-9]{6}", request.thread_id):
-            raise ValueError("Slack thread must be a message timestamp")
+            raise ConfigurationProblem("default_delivery_target.thread_id", "Slack thread must be a message timestamp")
         user_id = None
         if request.kind == "user":
             user_id = (
@@ -215,10 +226,14 @@ class SlackPlatformPlugin(PlatformPlugin):
             recipient = _resolve_unique_name(client.list_channels(), recipient, fields=("name",))
         conversation = client.get_conversation(recipient)
         if conversation.get("is_mpim"):
-            raise ValueError("Group DMs are not supported as native scheduled home targets")
+            raise ConfigurationProblem(
+                "default_delivery_target.recipient", "Group DMs are not supported as native scheduled home targets"
+            )
         is_dm = bool(conversation.get("is_im"))
         if (request.kind in {"user", "dm"}) != is_dm:
-            raise ValueError("Target kind does not match the Slack conversation")
+            raise ConfigurationProblem(
+                "default_delivery_target.kind", "Target kind does not match the Slack conversation"
+            )
         target = ResolvedOutboundTarget(
             location=ConversationLocation(
                 id=recipient,
@@ -254,10 +269,12 @@ class SlackPlatformPlugin(PlatformPlugin):
         client = SlackClient(credentials.bot_token, credentials.app_token, api_url=settings.api_url)
         bot_ok, bot_reason = client.validate_bot_token()
         if not bot_ok:
-            raise ValueError(bot_reason)
+            problem = bot_reason if bot_reason in BOT_TOKEN_ERRORS.values() else "Could not verify the Slack bot token"
+            raise ConfigurationProblem("bot_token", problem)
         app_ok, app_reason = client.validate_app_token()
         if not app_ok:
-            raise ValueError(app_reason)
+            problem = app_reason if app_reason in APP_TOKEN_ERRORS.values() else "Could not verify the Slack app token"
+            raise ConfigurationProblem("app_token", problem)
         info = client.get_bot_info()
         team = info.get("team", "")
         username = info.get("username", "")
@@ -298,4 +315,4 @@ class SlackPlatformPlugin(PlatformPlugin):
                 }
                 for user in client.list_users(search)
             ]
-        raise ValueError(f"Unsupported Slack directory kind: {kind}")
+        raise ConfigurationProblem("kind", "Unsupported Slack directory kind")

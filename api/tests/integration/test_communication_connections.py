@@ -46,6 +46,7 @@ from api.domains.communications.models import (
     CommunicationDeliveryStatus,
     CommunicationJournalEntry,
     CommunicationJournalStage,
+    CommunicationPlatform,
     CommunicationSender,
     ConnectionObservedStatus,
     ConversationLocation,
@@ -845,6 +846,61 @@ def test_connection_settings_name_and_credentials_can_be_updated() -> None:
                 ),
             )
             assert_that(response.json(), not_(has_key("credentials")))
+
+
+def test_slack_connection_only_replaces_the_credential_field_that_was_filled() -> None:
+    with given([*_GIVEN, there_is_a_connection(CommunicationPlatform.SLACK)]) as context:
+        client: TestClient = context.client
+        connection_id = context.connection.id
+        url = f"{_base(context)}/{connection_id}"
+        # The seeded Connection has unreadable credentials; a full replacement can recover it.
+        initial = _slack_payload()["credentials"]
+        restored = client.patch(url, json={"revision": 1, "credentials": initial}, headers=_auth(context))
+        assert_that(restored.status_code, equal_to(status.HTTP_200_OK))
+        updated_bot_token = "replacement-fixture-bot"
+
+        with when("I enter a new bot token and leave the app token blank"):
+            response = client.patch(
+                url,
+                json={
+                    "revision": restored.json()["revision"],
+                    "credentials": {"bot_token": updated_bot_token, "app_token": ""},
+                },
+                headers=_auth(context),
+            )
+
+        with then("the revised Connection stores both tokens but returns neither"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+            assert_that(response.json(), not_(has_key("credentials")))
+            with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+                saved = session.get(CommunicationConnection, connection_id)
+                assert saved is not None
+                assert_that(
+                    json.loads(decrypt_token(saved.credentials_encrypted, TEST_ENCRYPTION_KEY)),
+                    equal_to({**initial, "bot_token": updated_bot_token}),
+                )
+
+
+@pytest.mark.parametrize(
+    "credentials, expected_status, expected_field",
+    [
+        ({"bot_token": "private-fixture-draft"}, status.HTTP_400_BAD_REQUEST, "app_token"),
+        ("private-fixture-draft", status.HTTP_422_UNPROCESSABLE_ENTITY, "credentials"),
+    ],
+)
+def test_connection_configuration_errors_do_not_echo_the_submitted_value(
+    credentials, expected_status, expected_field
+) -> None:
+    with given(_GIVEN) as context:
+        with when("I submit malformed credentials"):
+            response = context.client.post(
+                _base(context), json={**_slack_payload(), "credentials": credentials}, headers=_auth(context)
+            )
+
+        with then("validation names the field without including the submitted value"):
+            assert_that(response.status_code, equal_to(expected_status))
+            assert_that(response.json()["detail"], contains_string(expected_field))
+            assert_that(response.text, not_(contains_string("private-fixture-draft")))
 
 
 def _discord_with(**settings) -> dict:

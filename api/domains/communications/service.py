@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal, NoReturn
 from uuid import UUID
 
+from cryptography.fernet import InvalidToken
 from fastapi import HTTPException, status
 from injector import inject, singleton
 from pydantic import ValidationError
@@ -14,6 +15,7 @@ from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.models import Agent, AgentType
 from api.domains.auth.models import CurrentUserContext
 from api.domains.communications.addressing import build_local_part, compose_address
+from api.domains.communications.configuration_errors import ConfigurationProblem, configuration_error_detail
 from api.domains.communications.delivery_repository import (
     CommunicationDeliveryRepository,
     CommunicationDeliveryRetryError,
@@ -41,6 +43,7 @@ from api.domains.communications.models import (
     PlatformDescriptorRead,
 )
 from api.domains.communications.operations import CommunicationOperationalRepository
+from api.domains.communications.plugins.base import PlatformPlugin
 from api.domains.communications.plugins.registry import PlatformPluginRegistry
 from api.domains.communications.repository import (
     CommunicationConnectionConflictError,
@@ -207,8 +210,14 @@ class CommunicationsService:
             settings = plugin.settings_model.model_validate(preview_settings)
             credentials = plugin.credentials_model.model_validate(data.credentials)
             entries = plugin.list_directory_entries(settings, credentials, kind=data.kind, guild_id=data.guild_id)
-        except ValueError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        except ValidationError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=self._configuration_error_detail(plugin, exc)
+            ) from None
+        except ConfigurationProblem as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
+        except ValueError:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid directory options") from None
         except HTTPException:
             raise
         except Exception as exc:
@@ -305,6 +314,8 @@ class CommunicationsService:
         connection_id: UUID,
         data: CommunicationConnectionUpdate,
         context: CurrentUserContext,
+        *,
+        check_credentials: Callable[[dict], None] | None = None,
     ) -> CommunicationConnectionRead:
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
         action_scope = self.authorization.authorization_scope(context, PermissionKey.AGENT_UPDATE)
@@ -321,7 +332,9 @@ class CommunicationsService:
         if data.credentials is not None:
             self.authorization.require_action_for_visible(context, agent, PermissionKey.AGENT_SECRET_MANAGE)
         plugin = self._require_plugin(connection.platform_key)
-        credentials = data.credentials or self._decrypt_credentials(plugin, connection.credentials_encrypted)
+        credentials = self._credentials_for_update(plugin, connection.credentials_encrypted, data.credentials)
+        if data.credentials is not None and check_credentials is not None:
+            check_credentials(credentials)
         settings = data.settings if data.settings is not None else connection.settings
         validated = self._validate(
             plugin,
@@ -650,8 +663,10 @@ class CommunicationsService:
     def _require_plugin(self, key: str):
         try:
             return self.plugins.require(key)
-        except KeyError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        except KeyError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="platform_key: Unsupported communication platform"
+            ) from None
 
     @staticmethod
     def _require_custom_slack_runtime(agent: Agent, platform_key: str, settings: dict) -> None:
@@ -700,8 +715,43 @@ class CommunicationsService:
                 organization_id=organization_id,
                 agent_id=agent_id,
             )
-        except (ValidationError, ValueError, PermissionError) as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        except ValidationError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=CommunicationsService._configuration_error_detail(plugin, exc),
+            ) from None
+        except ConfigurationProblem as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
+        except ValueError, PermissionError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="settings or credentials: Could not validate this Connection",
+            ) from None
+
+    @staticmethod
+    def _configuration_error_detail(plugin: PlatformPlugin, exc: ValidationError) -> str:
+        field = "credentials" if exc.title == plugin.credentials_model.__name__ else "settings"
+        return configuration_error_detail(exc.errors(include_input=False, include_context=False), field)
+
+    def _credentials_for_update(self, plugin: PlatformPlugin, ciphertext: str, patch: dict | None) -> dict:
+        fields = plugin.credentials_model.model_fields
+        replacements = {
+            name: value
+            for name, value in (patch or {}).items()
+            if name not in fields or not (value is None or isinstance(value, str) and not value.strip())
+        }
+        # A full replacement must work without the old encryption key. Unknown fields
+        # still go through the plugin's ordinary validation rather than being dropped.
+        if patch is not None and fields.keys() <= replacements.keys():
+            return replacements
+        try:
+            stored = self._decrypt_credentials(plugin, ciphertext)
+        except HTTPException:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Stored credentials could not be read. Fill in every credential field to replace them.",
+            ) from None
+        return {**stored, **replacements}
 
     def _encrypt_credentials(self, credentials: dict) -> str:
         return encrypt_token(
@@ -758,11 +808,11 @@ class CommunicationsService:
         try:
             raw = json.loads(decrypt_token(ciphertext, self.config.agent_token_encryption_key))
             return plugin.validate_stored_credentials(raw)
-        except (ValueError, TypeError, json.JSONDecodeError) as exc:
+        except InvalidToken, ValueError, TypeError:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="Stored Communication Connection credentials are invalid",
-            ) from exc
+            ) from None
 
     def _read(
         self,
