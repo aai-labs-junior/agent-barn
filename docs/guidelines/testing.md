@@ -359,7 +359,10 @@ hooks directly. Shared setup lives in
   chain, drives native Slack messages through the real adapter with independent
   channel and DM policies (including empty allowlists), pins the Teams runtime
   listener's environment/port/path contract, and runs
-  the telemetry plugin against the real SessionStore. The workflow invokes this
+  the telemetry plugin against the real SessionStore. It also exercises
+  `state.db` retention against the pinned SQLite store, checking that the startup
+  pass reclaims disk space and that live pruning leaves the store writable and
+  preserves active, recent and pinned sessions and native memory. The workflow invokes this
   entrypoint when either the Hermes builder or base image changes.
 - `../../api/tests/fixtures/test-messaging-retirement.sh` exercises fresh, upgraded,
   and restored persistent state using generated configuration in both pinned images.

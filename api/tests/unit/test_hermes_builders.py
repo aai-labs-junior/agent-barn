@@ -61,6 +61,18 @@ def test_gateway_config_is_headless_and_keeps_telemetry() -> None:
     assert "discord" not in config
 
 
+def test_hermes_mounts_state_db_maintenance_for_startup_and_long_running_agents() -> None:
+    config = build_hermes_gateway_config("litellm/gpt-5", "http://litellm:4000")
+    config_map = build_hermes_config_map(
+        _AGENT_ID, _ORG_ID, _NS, "agent", "identity", "user", "tools", "agents", "boot", "heartbeat", config
+    )
+
+    assert config_map.data.get("state-db-maintenance.py")
+    startup = config_map.data["start.sh"]
+    assert startup.index("state-db-maintenance.py --startup") < startup.index("exec hermes gateway run")
+    assert "python3 /app/config/state-db-maintenance.py &" in startup
+
+
 def test_native_slack_config_enables_the_observer_and_ignores_unknown_dms() -> None:
     config = build_hermes_gateway_config("litellm/gpt-5", "http://litellm:4000", native_slack=True)
 

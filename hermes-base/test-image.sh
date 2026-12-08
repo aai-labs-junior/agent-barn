@@ -57,6 +57,12 @@ docker run --rm --network none \
     -v "$repo_root/api/tests/fixtures/hermes_native_delivery_driver.py:/native-driver.py:ro" \
     --entrypoint python3 "$image" /native-driver.py
 
+# Retention and space reclamation against the real Hermes schema and SQLite build.
+docker run --rm --network none \
+    -v "$repo_root/api/domains/agents/scripts/hermes/state-db-maintenance.py:/state-db-maintenance.py:ro" \
+    -v "$repo_root/api/tests/fixtures/hermes_state_db_maintenance_driver.py:/driver.py:ro" \
+    --entrypoint python3 "$image" /driver.py
+
 sh "$repo_root/api/tests/fixtures/test-messaging-retirement.sh" "$image" hermes
 
 # The healthz server reports the container's own CPU and memory from its cgroup v2
