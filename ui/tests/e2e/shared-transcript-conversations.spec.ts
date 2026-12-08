@@ -85,7 +85,7 @@ const dmPreview = [
 ].map((item, index) => ({ ...item, occurred_at: `2026-12-02T10:0${index}:00Z` }));
 
 /** Opens the Agent's Conversations with the given actions; returns the sharing requests. */
-async function openConversations(page: Page, allowedActions: string[]) {
+async function openConversations(page: Page, allowedActions: string[], channelMessages = channelPreview) {
   const data = new DataSupport(page);
   await data.auth.interceptRefreshRequest();
   await data.users.interceptGetUserContextRequest();
@@ -119,7 +119,7 @@ async function openConversations(page: Page, allowedActions: string[]) {
         ? dmPreview
         : url.searchParams.has("thread_root_id")
           ? threadPreview
-          : channelPreview;
+          : channelMessages;
     return route.fulfill({ json: { messages, has_earlier: false, max_messages: 500, own_name: null } });
   });
   await page.route("**/api/v1/organizations/*/agents/*/shared-transcripts", (route) => {
@@ -151,6 +151,36 @@ const OWNER = [...mockAgentAllowedActions, "agent.conversation.share"];
 
 test.describe("Share from Conversations", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
+
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    test(`wraps an unbroken channel message and keeps Create link on screen at ${viewport.width}px`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      const longWord = "w".repeat(1024);
+      const channelMessages = [{ ...channelPreview[0], content: longWord }, ...channelPreview.slice(1)];
+      await openConversations(page, OWNER, channelMessages);
+
+      await page.getByRole("button", { name: "Share channel" }).click();
+      const dialog = page.getByRole("dialog", { name: "Share this channel" });
+      const messages = dialog.getByRole("list", { name: "Messages" });
+      const messageText = messages.getByText(longWord, { exact: true });
+      await expect(messageText).toBeVisible();
+
+      for (const container of [dialog, messages]) {
+        expect(await container.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+      }
+      const lines = await messageText.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return new Set(Array.from(range.getClientRects(), (rect) => rect.top)).size;
+      });
+      expect(lines).toBeGreaterThan(1);
+
+      const createLink = dialog.getByRole("button", { name: "Create link" });
+      await expect(dialog).toBeInViewport({ ratio: 0.99 });
+      await expect(createLink).toBeInViewport({ ratio: 0.99 });
+      await expect(createLink).toBeEnabled();
+    });
+  }
 
   test("an Owner shares part of a thread with every person anonymized", async ({ page }) => {
     const sent = await openConversations(page, OWNER);

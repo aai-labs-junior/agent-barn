@@ -20,6 +20,11 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 ## Changes
 
+### 2026-12-08 — share dialog width (AF-527)
+
+- Fixed: long unbroken text wraps in the share preview instead of widening the dialog's content and pushing Create link off screen. The public page is unchanged.
+- Coverage: the Conversations Playwright spec checks wrapping, horizontal overflow and Create link visibility at desktop and phone widths.
+
 ### 2026-12-05 — security review fixes
 
 - Added: `/s/{token}` refuses a path that isn't a token's shape with the not-found page before calling the API, so typos and probes cost no API call and odd paths (`..`) never reach the fetch URL. Test: the stub serves a transcript for `not-a-token`, and the page still answers 404 (it rendered the transcript without the check).
