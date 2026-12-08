@@ -250,8 +250,9 @@ test.describe("Organization detail — delete", () => {
   });
 
   test("removes the deleted organization from the switcher without reloading", async ({ page }) => {
-    const owner = userWithOrgMemberships();
+    const owner = userWithOrgMemberships({ isPlatformAdmin: false });
     await data.users.interceptGetUserContextRequest({ userContext: owner });
+    await data.agents.interceptGetAgentsRequest();
     await data.organizations.interceptDeleteOrganization({
       onDeleted: () => {
         owner.organization_users = owner.organization_users.filter(
@@ -274,11 +275,14 @@ test.describe("Organization detail — delete", () => {
     await dialog.getByRole("button", { name: /delete organization/i }).click();
 
     await expect(page.getByText(/organization deleted/i)).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`${ORGS_URL}$`));
+    // Wait for navigation off the manage page without requiring the correct
+    // fallback org before checking the regression at the switcher itself.
+    await expect(page).toHaveURL(new RegExp(`/dashboard/(${ORG_A_ID}|${ORG_B_ID})$`));
     await dashboard.organizationSwitcher().click();
     await expect(dashboard.organizationOption("Globex")).toBeVisible();
     await expect(dashboard.organizationOption("AAI Labs")).toHaveCount(0);
     expect(await initialDocument.evaluate((initial) => initial === document)).toBe(true);
+    await expect(page).toHaveURL(new RegExp(`/dashboard/${ORG_B_ID}$`));
   });
 });
 
