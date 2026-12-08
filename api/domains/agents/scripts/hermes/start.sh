@@ -89,6 +89,9 @@ python3 /app/config/file-sync.py --once || true
 python3 /app/config/file-sync.py &
 
 # Pinned Hermes never runs BOOT.md; OpenClaw bundles a gateway:startup hook for it.
+# Only the pre-gateway pass may compact state.db; later passes just prune.
+python3 /app/config/state-db-maintenance.py --startup || true
+python3 /app/config/state-db-maintenance.py &
 touch "$AGENT_RUNTIME_SETUP_READY_FILE"
 python3 /app/config/boot-run.py &
 exec hermes gateway run
