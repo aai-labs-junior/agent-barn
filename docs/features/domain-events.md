@@ -93,6 +93,8 @@ Immediate enqueue is strictly post-commit. Repositories own the transaction that
 
 Dramatiq messages contain only the Event Delivery ID and safe diagnostic metadata such as correlation ID, publish source, or publish time. Message metadata is never authoritative and must not include event payload, actor/subject data, handler routing authority, retry truth, credentials, or secrets. Workers process by reloading the Event Delivery, Outbox Message, and Domain Event envelope from PostgreSQL.
 
+Each worker process lazily creates one Injector shared by delivery processing and retry-exhaustion callbacks, so messages reuse the same PostgreSQL engine and connection pool. Importing the worker module does not create an engine.
+
 The processor must atomically claim an eligible delivery in PostgreSQL before executing a handler. Claiming transitions `ENQUEUED` or stale `PROCESSING` to `PROCESSING`, sets `claimed_at`, and increments `attempt_count`; `PENDING`, fresh `PROCESSING`, `SUCCEEDED`, and `DEAD_LETTERED` are no-ops. Missing Delivery IDs in transport messages are logged/metricized and not retried forever because PostgreSQL is authoritative.
 
 Handlers use a formal interface. A handler has a unique stable name, declares supported event names and schema versions through a static startup registry, receives the `DomainEventEnvelope` plus a small `EventDeliveryContext`, and completes normally or raises typed retryable/terminal errors. Handler names are durable operational contracts once Event Deliveries can reference them; unknown handlers or unsupported event versions are terminal configuration errors and dead-letter their deliveries.
