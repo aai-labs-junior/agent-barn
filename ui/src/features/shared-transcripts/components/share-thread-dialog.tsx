@@ -102,7 +102,7 @@ export function ShareThreadDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] grid-cols-1 overflow-y-auto sm:max-w-2xl">
         {created ? (
           <CreatedStep created={created} onDone={() => handleOpenChange(false)} />
         ) : preview.isPending ? (
@@ -400,9 +400,9 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
                   aria-label={`Include message ${index + 1}`}
                   onClick={(event) => toggle(index, event)}
                 />
-                <label htmlFor={inputId} className="min-w-0 flex-1 cursor-pointer">
+                <label htmlFor={inputId} className="min-w-0 flex-1 cursor-pointer wrap-anywhere">
                   <span className="block text-xs text-muted-foreground">{labelFor(message)}</span>
-                  <span className="line-clamp-3 text-sm break-words whitespace-pre-wrap">{message.content}</span>
+                  <span className="line-clamp-3 text-sm whitespace-pre-wrap">{message.content}</span>
                 </label>
               </li>
             </Fragment>

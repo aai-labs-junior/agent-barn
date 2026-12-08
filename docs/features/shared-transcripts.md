@@ -40,6 +40,10 @@ Sharing is always on: there is no deployment flag and no Organization switch. Or
 - **Read** (`GET /public/shared-transcripts/{token}`): no authentication. It is not background work and not an Agent surface: the token is the whole capability, and it resolves exactly one live Shared Transcript.
 - Sharing is available on every Tier; it is not a Tier Entitlement.
 
+## Share dialog layout
+
+The share preview wraps long unbroken text inside each message row. Message text does not widen the dialog or push Create link off to the right on desktop or phone. The dialog can still scroll vertically on short screens.
+
 ## Public page
 
 `/s/{token}` is a Next page (`ui/src/app/s/[token]/page.tsx`, listed in `PUBLIC_PATHS` so no signed-in provider loads). The web app's server fetches the public read with no cookie or token, once per request for the page and its metadata (`readPublicTranscript` is cached per request), so the page never depends on dashboard credentials. A path that isn't a token's shape (43 URL-safe characters) is 404 without calling the API. Each read counts a view. There is no download: the page is the only copy.
