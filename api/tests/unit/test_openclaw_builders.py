@@ -631,10 +631,15 @@ def test_artifact_command_and_instructions_are_available_without_memory() -> Non
     )
     assert "agentbarn_artifacts.py" in config_map.data
     assert "exec python3 /app/config/agentbarn_artifacts.py" in config_map.data["agentbarn-artifacts"]
-    assert "/usr/local/bin/agentbarn-artifacts upload" in config_map.data["AGENTS.md"]
-    assert "Do not wait for the user to mention artifacts, storage or the CLI" in config_map.data["AGENTS.md"]
-    assert "Do not publish scratch/intermediate files" in config_map.data["AGENTS.md"]
-    assert "Give the user a concise Markdown download link" in config_map.data["AGENTS.md"]
+    heading = "## Files and download links"
+    section = heading + config_map.data["AGENTS.md"].split(heading, 1)[1].split("\n## ", 1)[0]
+    assert len(section) < 1_000
+    assert "/usr/local/bin/agentbarn-artifacts upload <file>" in section
+    assert "publish finished files automatically" in section
+    assert "Never upload scratch/drafts, unrelated files or credentials" in section
+    assert "`[Download name](URL)` with the unchanged URL" in section
+    assert "15 min default" in section
+    assert "pass the current `--attempt-id`, never the completion capability" in section
 
 
 def test_artifact_instructions_are_absent_when_storage_is_disabled() -> None:

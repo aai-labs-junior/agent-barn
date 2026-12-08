@@ -206,19 +206,30 @@ returns 200 even when its original attempt is superseded.
 With storage unconfigured, prompts omit the file-tool instructions. HTTP failures
 include their status code without echoing credentials, URLs or response bodies.
 
-Shared runtime instructions make file delivery outcome-driven: a request such as
-“Create a CSV with three sample products” means create actual bytes, publish the
-finished deliverable, and return a concise download link without requiring the
-user to name storage or a CLI. Previously published files get fresh links rather
-than duplicate uploads. Explicit keep-local requests, ordinary explanations/code
-snippets, scratch/intermediate files and unrelated workspace files are not automatic
-publication triggers. Existing command approval and messaging policy still apply;
-failed creation/upload must not be represented as successful delivery. Replies use
-the returned URL unchanged and briefly explain expiry, without dumping internal
-IDs/checksums or tool commands. Those identities remain available for handoffs.
-Instruction changes require an Agent update/restart and a fresh-session natural
-language check on each runtime; generated-prompt tests alone do not prove live
-model/tool selection.
+Both builders append the same “Files and download links” section to `AGENTS.md`.
+Keep it under 1,000 characters to leave more room for Agent Template instructions
+in the runtime prompt. A file request means create the requested format in the
+workspace and publish the finished file via the terminal, without user setup, an
+upload command for the user, or extra confirmation. Honor keep-local requests;
+never upload scratch/draft files, unrelated files, or credentials. Answer ordinary
+explanations and code snippets normally. Find files with `list`, renew links
+instead of reuploading, and use `retrieve` for verified bytes. Preserve exact
+IDs/checksums for handoffs and reuse; URLs are not IDs. Workflow uploads use the
+current `--attempt-id`, never the completion capability.
+
+After successful publication, reply with `[Download name](URL)` using the
+returned URL unchanged. Explain that anyone with the link can download until it
+expires (15 minutes by default). Creating a link does not send it; share only via
+native messaging and honor existing tool approvals and messaging policy. Omit
+commands, storage addresses, IDs and checksums unless requested. If creation or
+upload fails (including when storage is unavailable), report the failure and
+offer useful text or a summary instead of a path, invented link or delivery claim.
+
+For an instruction change, update/restart a storage-enabled Agent on each runtime.
+In a fresh session, ask “Create a CSV with three sample products” without mentioning
+storage or the CLI. Open the link in each reply and check that it downloads a CSV
+with three sample products. Builder tests prove the generated wording and size,
+not live model/tool selection or download delivery.
 
 Admission caps staged/READY files at 16 per attempt and reserves at most 16,000 UTF-8
 bytes of file-reference metadata across a run. These checks serialize on the run lock;
