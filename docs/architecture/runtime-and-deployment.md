@@ -219,6 +219,17 @@ Hermes' curated `USER.md` and `MEMORY.md` live under
 `/opt/data/memories/`; daily notes written as `memory/YYYY-MM-DD.md` remain
 workspace files under `/workspace`.
 
+Hermes Agents enable native session pruning at startup and check hourly for
+another sweep while running. Hermes runs the sweep at most once per 24 hours,
+removing ended, unpinned sessions and their local transcripts after 30 days of
+inactivity. Open and pinned sessions are retained. SQLite reuses freed pages;
+only startup maintenance may run Hermes' throttled `VACUUM` after a prune, to
+avoid rewriting the database and resetting its WAL during live traffic. This
+is a retention window, not a hard size cap or a repair for an already corrupt
+database. It does not alter `memories/`, Hindsight, Agent Barn's Conversation
+Messages, or any other runtime's state. Running Hermes Agents pick up the
+policy on their next Agent restart with the updated runtime configuration.
+
 OpenClaw has no ambient model-backed heartbeat: Agent Barn writes
 `agents.defaults.heartbeat.every: "0m"` and `target: "none"` on every start,
 so only explicit Agent cron jobs initiate proactive work. The OpenClaw startup
