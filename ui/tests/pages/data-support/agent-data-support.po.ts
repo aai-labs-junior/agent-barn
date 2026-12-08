@@ -639,6 +639,20 @@ export class AgentDataSupport {
     await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/custom-api-connections`, (route) => route.request().method() === "GET" ? route.fulfill({ json: [] }) : route.fallback());
   }
 
+  async serveAgentLifecycle(initialStatus: "RUNNING" | "STOPPED") {
+    const server = { status: initialStatus as "RUNNING" | "STOPPED" | "ERROR", unavailable: false, reads: 0 };
+    await this.interceptGetCustomApiConnectionsRequest();
+    await this.page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}`, (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      server.reads += 1;
+      if (server.unavailable) {
+        return route.fulfill({ status: 404, json: { detail: "Agent not found" } });
+      }
+      return route.fulfill({ json: { ...mockAgent, status: server.status } });
+    });
+    return server;
+  }
+
   async interceptGetAgentRequest({
     agentId = MOCK_AGENT_ID,
     status = 200,
