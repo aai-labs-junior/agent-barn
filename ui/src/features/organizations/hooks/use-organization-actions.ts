@@ -2,7 +2,9 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
+import type { CurrentUserContext } from "@/auth/schemas";
 import { api } from "@/shared/api";
+import type { ApiResult } from "@/shared/api/types";
 import { toastError } from "@/shared/toast";
 import { agentsKey } from "@/features/agents/utils";
 import { currentUserContextKey } from "@/auth/utils";
@@ -40,7 +42,24 @@ export function useDeleteOrganization() {
     mutationFn: async (organizationId: string) => {
       await api.delete(`/api/v1/organizations/${organizationId}`);
     },
-    onSuccess: () => {
+    onSuccess: (_, organizationId) => {
+      // The switcher uses the account's memberships, not the organization lists.
+      queryClient.setQueryData<ApiResult<CurrentUserContext>>(
+        currentUserContextKey.details(),
+        (current) => {
+          if (!current?.data.organizationUsers) return current;
+          return {
+            ...current,
+            data: {
+              ...current.data,
+              organizationUsers: current.data.organizationUsers.filter(
+                (membership) => membership.organizationId !== organizationId,
+              ),
+            },
+          };
+        },
+      );
+      void queryClient.invalidateQueries({ queryKey: currentUserContextKey.all });
       void queryClient.invalidateQueries({ queryKey: organizationsKey.lists() });
       void queryClient.invalidateQueries({ queryKey: platformOrganizationsKey.lists() });
     },
