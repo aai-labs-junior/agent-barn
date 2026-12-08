@@ -3,10 +3,12 @@ import json
 import zipfile
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 from uuid import uuid4
 
+import httpx
 import pytest
 from hamcrest import assert_that, empty, equal_to, has_length
 
@@ -434,6 +436,109 @@ def test_an_ordinary_reply_is_sent_without_blocks() -> None:
         plugin.send(plugin.settings_model.model_validate({}), credentials, envelope, idempotency_key="reply-1")
 
     assert "blocks" not in client_type.return_value.send_message.call_args.kwargs
+
+
+def _post_slack_reply(text: str, approval: ApprovalRequest | None = None) -> tuple[str, list[dict]]:
+    plugin = SlackPlatformPlugin(ValidationConfig())
+    credentials = plugin.credentials_model.model_validate({"bot_token": "bot-value", "app_token": "app-value"})
+    envelope = OutboundCommunicationEnvelope(
+        source_delivery_id=uuid4(),
+        location=ConversationLocation(id="C123", type="CHANNEL", thread_id="1724320800.000100"),
+        text=text,
+        approval=approval,
+    )
+    posts = []
+
+    def post(method, url, *, content, **kwargs):
+        assert (method, url) == ("POST", "https://slack.com/api/chat.postMessage")
+        posts.append(json.loads(content))
+        return httpx.Response(
+            200, json={"ok": True, "ts": f"1724320900.{len(posts):06}"}, request=httpx.Request(method, url)
+        )
+
+    with (
+        patch(
+            "api.infrastructure.slack.transport.get_config",
+            return_value=SimpleNamespace(slack_request_timeout_seconds=1),
+        ),
+        patch("httpx.request", side_effect=post),
+    ):
+        result = plugin.send(plugin.settings_model.model_validate({}), credentials, envelope, idempotency_key="reply-1")
+    return result, posts
+
+
+def test_slack_posts_standard_markdown_for_slack_to_render() -> None:
+    text = (
+        "## Heading\n\n- **bold** and [link](https://example.com)\n\n```python\nprint(1)\n```\n\n| A |\n| --- |\n| B |"
+    )
+    result, posts = _post_slack_reply(text)
+
+    assert result == "1724320900.000001"
+    assert posts == [
+        {
+            "channel": "C123",
+            "thread_ts": "1724320800.000100",
+            "client_msg_id": provider_idempotency_key("reply-1"),
+            "markdown_text": text,
+        }
+    ]
+
+
+def test_slack_posts_all_parts_of_a_long_reply_with_stable_keys() -> None:
+    text = "".join(f"**Paragraph {n}** " + "x" * 997 + "\n\n" for n in range(81))
+    _, posts = _post_slack_reply(text)
+
+    assert len(posts) > 1
+    assert all(0 < len(post["markdown_text"]) <= 12_000 for post in posts)
+    assert "".join(post["markdown_text"] for post in posts) == text
+    assert all((post["channel"], post["thread_ts"]) == ("C123", "1724320800.000100") for post in posts)
+    assert len({post["client_msg_id"] for post in posts}) == len(posts)
+    assert posts == _post_slack_reply(text)[1]
+
+
+def test_slack_posts_native_mentions_in_mrkdwn_even_with_standard_markdown() -> None:
+    _, posts = _post_slack_reply("**Hi** <@U123>, <!here>, <#C123> and [docs](https://example.com).")
+
+    assert len(posts) == 1
+    assert posts[0]["text"] == "*Hi* <@U123>, <!here>, <#C123> and <https://example.com|docs>."
+    assert "markdown_text" not in posts[0]
+
+
+def test_slack_keeps_code_fenced_on_both_sides_of_a_long_split() -> None:
+    code = "".join(f"line_{n} = '**literal** <@U123>'\n" for n in range(800))
+    _, posts = _post_slack_reply(f"```python\n{code}```")
+
+    assert len(posts) > 1
+    assert all(post["markdown_text"].startswith("```python\n") for post in posts)
+    assert all(post["markdown_text"].endswith("```") for post in posts)
+    assert "".join(post["markdown_text"][10:-3] for post in posts) == code
+
+
+def test_slack_preserves_code_and_converts_prose_in_a_mixed_reply() -> None:
+    _, posts = _post_slack_reply(
+        "## Heading\n\n- **Hello <@U123>** and `**literal**`\n\n```python\nprint('**literal**')\n```"
+    )
+
+    assert posts[0]["text"] == "*Heading*\n\n- *Hello <@U123>* and `**literal**`\n\n```\nprint('**literal**')\n```"
+
+
+def test_slack_does_not_split_a_native_mention_at_the_message_limit() -> None:
+    text = "x" * 3997 + "<@U123>" + "x" * 100
+    _, posts = _post_slack_reply(text)
+
+    assert [post["text"] for post in posts] == ["x" * 3997, "<@U123>" + "x" * 100]
+
+
+def test_slack_keeps_approval_transport_and_fallback() -> None:
+    approval = ApprovalRequest(approval_id="run-1:1.0", command="echo hello", choices=["once", "deny"])
+    _, posts = _post_slack_reply("Reply with once or deny", approval)
+
+    assert len(posts) == 1
+    post = posts[0]
+    assert "markdown_text" not in post
+    assert post["text"] == "Reply with once or deny"
+    actions = next(block for block in post["blocks"] if block["type"] == "actions")
+    assert [element["value"] for element in actions["elements"]] == ["run-1:1.0:once", "run-1:1.0:deny"]
 
 
 def test_a_click_never_receives_slack_reactions() -> None:

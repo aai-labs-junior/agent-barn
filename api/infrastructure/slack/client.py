@@ -9,6 +9,7 @@ from api.infrastructure.slack.errors import (
     BOT_TOKEN_ERRORS,
     SlackFetchError,
 )
+from api.infrastructure.slack.formatting import reply_parts
 from api.infrastructure.slack.transport import request_json
 
 logger = logging.getLogger(__name__)
@@ -157,15 +158,28 @@ class SlackClient:
         idempotency_key: str | None = None,
         blocks: list[dict] | None = None,
     ) -> str:
-        payload: dict = {"channel": channel_id, "text": text}
-        if blocks:
-            payload["blocks"] = blocks
-        if thread_id:
-            payload["thread_ts"] = thread_id
-        if idempotency_key:
-            # Slack echoes client_msg_id in the message object and uses it to
-            # recognize a retried client submission.
-            payload["client_msg_id"] = idempotency_key
+        markdown, parts = (False, [text]) if blocks else reply_parts(text)
+        field = "markdown_text" if markdown else "text"
+        first_id = None
+        for index, part in enumerate(parts):
+            payload: dict = {"channel": channel_id, field: part}
+            if blocks:
+                payload["blocks"] = blocks
+            if thread_id:
+                payload["thread_ts"] = thread_id
+            if idempotency_key:
+                # Preserve the existing key for the first post; distinct,
+                # deterministic keys let Slack recognize retried continuations.
+                payload["client_msg_id"] = (
+                    hashlib.sha256(f"{idempotency_key}:{index}".encode()).hexdigest() if index else idempotency_key
+                )
+            message_id = self._post_message(payload)
+            if first_id is None:
+                first_id = message_id
+        assert first_id is not None
+        return first_id
+
+    def _post_message(self, payload: dict) -> str:
         body = self._post("chat.postMessage", payload)
         if not body.get("ok"):
             raise SlackFetchError(f"chat.postMessage error: {body.get('error', 'unknown_error')}")
