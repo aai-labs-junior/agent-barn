@@ -420,7 +420,7 @@ def test_a_command_too_long_for_a_section_block_is_bounded() -> None:
     assert "more characters not shown" in blocks[0]["text"]["text"]
 
 
-def test_an_ordinary_reply_is_sent_without_blocks() -> None:
+def test_an_ordinary_reply_does_not_include_interactive_blocks() -> None:
     plugin = SlackPlatformPlugin(ValidationConfig())
     credentials = plugin.credentials_model.model_validate({"bot_token": "bot-value", "app_token": "app-value"})
     envelope = OutboundCommunicationEnvelope(
@@ -433,7 +433,7 @@ def test_an_ordinary_reply_is_sent_without_blocks() -> None:
         client_type.return_value.send_message.return_value = "sent-1"
         plugin.send(plugin.settings_model.model_validate({}), credentials, envelope, idempotency_key="reply-1")
 
-    assert "blocks" not in client_type.return_value.send_message.call_args.kwargs
+    assert [block["type"] for block in client_type.return_value.send_message.call_args.kwargs["blocks"]] == ["markdown"]
 
 
 def test_a_click_never_receives_slack_reactions() -> None:
@@ -655,6 +655,7 @@ def test_slack_send_passes_a_stable_provider_idempotency_key() -> None:
         "reply",
         thread_id=None,
         idempotency_key=provider_idempotency_key("reply-1"),
+        blocks=[{"type": "markdown", "text": "reply"}],
     )
 
 

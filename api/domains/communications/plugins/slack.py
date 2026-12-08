@@ -33,6 +33,7 @@ from api.domains.communications.plugins.base import (
     ProcessingFeedbackContext,
     provider_idempotency_key,
 )
+from api.domains.communications.plugins.slack_reply import reply_messages
 from api.infrastructure.slack.client import SlackClient
 
 logger = logging.getLogger(__name__)
@@ -331,14 +332,33 @@ class SlackPlatformPlugin(PlatformPlugin):
         idempotency_key: str,
     ) -> str:
         assert isinstance(credentials, SlackCredentials)
-        interactive = {"blocks": _approval_blocks(envelope.approval)} if envelope.approval else {}
-        return SlackClient(credentials.bot_token).send_message(
-            envelope.location.id,
-            envelope.text,
-            thread_id=envelope.location.thread_id,
-            idempotency_key=provider_idempotency_key(idempotency_key),
-            **interactive,
-        )
+        client = SlackClient(credentials.bot_token)
+        channel = envelope.location.id
+        thread = envelope.location.thread_id
+        key = provider_idempotency_key(idempotency_key)
+        if envelope.approval:
+            return client.send_message(
+                channel,
+                envelope.text,
+                thread_id=thread,
+                idempotency_key=key,
+                blocks=_approval_blocks(envelope.approval),
+            )
+
+        # Keep the original key for the first post and derive stable, distinct
+        # keys for continuations so a retry does not collapse them into one.
+        first_id = ""
+        for index, (text, blocks) in enumerate(reply_messages(envelope.text)):
+            message_id = client.send_message(
+                channel,
+                text,
+                thread_id=thread,
+                idempotency_key=key if index == 0 else provider_idempotency_key(f"{key}:{index}"),
+                blocks=blocks,
+            )
+            if index == 0:
+                first_id = message_id
+        return first_id
 
     def processing_feedback(
         self,
