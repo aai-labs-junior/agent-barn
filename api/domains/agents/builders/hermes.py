@@ -44,6 +44,7 @@ HERMES_CONFIG_MERGE_PY: str = (_SCRIPTS / "config-merge.py").read_text()
 HERMES_MEMORY_SETUP_PY: str = (_SCRIPTS / "memory-setup.py").read_text()
 MEMORY_GATEWAY_READY_PY: str = (_COMMON_SCRIPTS / "memory-gateway-ready.py").read_text()
 HERMES_HEALTHZ_PY: str = (_SCRIPTS / "healthz-server.py").read_text()
+HERMES_SESSION_RETENTION_PY: str = (_SCRIPTS / "session-retention.py").read_text()
 HERMES_START_SH: str = (_SCRIPTS / "start.sh").read_text()
 TELEMETRY_PUSH_PLUGIN_YAML: str = (_TELEMETRY_PUSH / "plugin.yaml").read_text()
 TELEMETRY_PUSH_PLUGIN_INIT: str = (_TELEMETRY_PUSH / "__init__.py").read_text()
@@ -164,6 +165,12 @@ def _hermes_config_core(
         # Deliver scheduled results as the agent wrote them, without Hermes'
         # "Cronjob Response" header and "stop reminder" footer.
         "cron": {"wrap_response": False},
+        "sessions": {
+            "auto_prune": True,
+            "retention_days": 30,
+            "min_interval_hours": 24,
+            "vacuum_after_prune": True,
+        },
         "group_sessions_per_user": False,
         "plugins": {
             "enabled": enabled_plugins,
@@ -493,6 +500,7 @@ def build_hermes_config_map(
         "slack-access-plugin.yaml": SLACK_ACCESS_PLUGIN_YAML,
         "slack-access-init.py": SLACK_ACCESS_PLUGIN_INIT,
         "healthz-server.py": HERMES_HEALTHZ_PY,
+        "session-retention.py": HERMES_SESSION_RETENTION_PY,
         "config-merge.py": HERMES_CONFIG_MERGE_PY,
         "memory-setup.py": HERMES_MEMORY_SETUP_PY,
         "memory-gateway-ready.py": MEMORY_GATEWAY_READY_PY,

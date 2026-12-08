@@ -425,6 +425,8 @@ def test_config_map_contains_runtime_adapter_and_scoped_slack_access_plugin() ->
     assert "agent-trigger-server.py" in config_map.data
     # Pinned Hermes ships no gateway:startup hook, so BOOT.md only runs if we drive it.
     assert "boot-run.py" in config_map.data
+    assert "session-retention.py" in config_map.data
+    assert "python3 /app/config/session-retention.py &" in config_map.data["start.sh"]
     assert "agentbarn_message.py" not in config_map.data
     assert "retire-messaging.py" in config_map.data
     assert "slack-access-plugin.yaml" in config_map.data
