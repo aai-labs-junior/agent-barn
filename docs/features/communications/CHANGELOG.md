@@ -13,6 +13,10 @@ Related context: [Agents](../agents.md), [Activity and Ingest](../activity-and-i
 
 ## Changes
 
+### Slack reply formatting — AF-REPLAY-07
+
+- Fixed: Slack renders ordinary Agent replies using its standard Markdown API, including headings, links, lists, tables, and code. Replies that contain Slack-native control markup use Slack's `mrkdwn` path so mentions and channel links remain active. Long replies are posted in ordered parts to the original destination with stable per-part retry keys. Approval prompts keep their existing fallback text and interactive blocks.
+
 ### 2026-09-11 — Manual approval mode always asks — PR pending
 
 - Fixed: A Hermes Agent in manual mode could stop prompting entirely. An `always` answer on a dangerous-pattern finding is stored as the pattern, approving the whole category, and the pinned runtime consults that allowlist before it branches on the approval mode. Once `always` began surviving restarts, a grant made while the Agent ran in auto mode silenced manual mode after the switch.
