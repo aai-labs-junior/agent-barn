@@ -1,7 +1,9 @@
 from typing import Protocol
 
 from pydantic import Field, model_validator
+from pydantic_core import PydanticCustomError
 
+from api.domains.communications.configuration_errors import ConfigurationProblem
 from api.domains.communications.models import (
     CredentialUniquenessScope,
     PlatformCapability,
@@ -70,8 +72,10 @@ class DiscordSettings(PlatformSettings):
 
     @model_validator(mode="after")
     def require_allowed_listen_in_channels(self) -> DiscordSettings:
-        if self.allowed_channel_ids and (outside := set(self.listen_in_channel_ids) - set(self.allowed_channel_ids)):
-            raise ValueError(f"Listen-in channels must also be Allowed channels: {', '.join(sorted(outside))}")
+        if self.allowed_channel_ids and (set(self.listen_in_channel_ids) - set(self.allowed_channel_ids)):
+            raise PydanticCustomError(
+                "listen_in_not_allowed", "listen_in_channel_ids: Listen-in channels must also be Allowed channels"
+            )
         return self
 
 
@@ -129,7 +133,10 @@ class DiscordPlatformPlugin(PlatformPlugin):
         assert isinstance(credentials, DiscordCredentials)
         if self._skip_validation:
             return "validation-skipped"
-        bot = DiscordClient(credentials.bot_token).get_current_bot()
+        try:
+            bot = DiscordClient(credentials.bot_token).get_current_bot()
+        except ValueError:
+            raise ConfigurationProblem("bot_token", "Could not verify the Discord bot token") from None
         username = str(bot.get("username") or "")
         discriminator = str(bot.get("discriminator") or "")
         return f"@{username}#{discriminator}" if discriminator and discriminator != "0" else f"@{username}"
@@ -172,7 +179,7 @@ class DiscordPlatformPlugin(PlatformPlugin):
             entries = client.list_guild_roles(guild_id)
             prefix = "@"
         else:
-            raise ValueError("Choose a Discord server before browsing channels, users, or roles")
+            raise ConfigurationProblem("guild_id", "Choose a Discord server before browsing channels, users, or roles")
         query = search.lower() if search else ""
         return [
             {"id": entry["id"], "label": f"{prefix}{entry['name']}", "detail": None}

@@ -587,7 +587,7 @@ def test_the_teams_connection_can_still_be_renamed_or_its_secret_rotated() -> No
                 json={
                     "revision": connection["revision"],
                     "display_name": "Teams",
-                    "credentials": {"app_id": TEAMS_APP_ID, "app_password": "rotated", "tenant_id": TEAMS_TENANT_ID},
+                    "credentials": {"app_password": "rotated", "app_id": ""},
                 },
                 headers=auth(context),
             )

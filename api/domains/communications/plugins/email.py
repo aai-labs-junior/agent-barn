@@ -6,6 +6,7 @@ from typing import Any, Protocol
 
 from pydantic import Field
 
+from api.domains.communications.configuration_errors import ConfigurationProblem
 from api.domains.communications.models import (
     CommunicationPolicyDisposition,
     CommunicationSender,
@@ -113,9 +114,10 @@ class EmailPlatformPlugin(GatewayDeliveryPlugin):
     def validate_external(self, settings: PlatformSettings, credentials: PlatformCredentials) -> str | None:
         del settings, credentials
         if not self._config.is_agent_email_enabled:
-            raise ValueError(
+            raise ConfigurationProblem(
+                "settings",
                 "Email is not configured for this environment. AGENT_EMAIL_DOMAIN and EMAIL_INBOUND_SECRET "
-                "must be set alongside the Cloudflare sending credentials."
+                "must be set alongside the Cloudflare sending credentials.",
             )
         return None
 

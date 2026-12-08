@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import Field
 
+from api.domains.communications.configuration_errors import ConfigurationProblem
 from api.domains.communications.models import (
     CommunicationPolicyDisposition,
     CommunicationSender,
@@ -152,7 +153,12 @@ class TeamsPlatformPlugin(PlatformPlugin):
         assert isinstance(credentials, TeamsCredentials)
         # The App ID is the bot's identity even unverified; app packages key on it.
         if not self._skip_validation:
-            acquire_token(credentials.tenant_id, credentials.app_id, credentials.app_password)
+            try:
+                acquire_token(credentials.tenant_id, credentials.app_id, credentials.app_password)
+            except ValueError:
+                raise ConfigurationProblem(
+                    "app_id, tenant_id, app_password", "Could not verify the Teams credentials"
+                ) from None
         return credentials.app_id
 
     def fingerprint_material(self, credentials: PlatformCredentials) -> str:
