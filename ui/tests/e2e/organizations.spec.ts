@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { DataSupport } from "../pages/data-support/data-support.po";
+import { OrganizationDetailPage } from "../pages/organization-detail-page.po";
 import {
   ORG_A_ID,
   ORG_B_ID,
@@ -246,6 +247,35 @@ test.describe("Organization detail — delete", () => {
 
     await expect(page.getByText(/organization deleted/i)).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`${ORGS_URL}$`));
+  });
+
+  test("removes the deleted organization from the switcher without reloading", async ({ page }) => {
+    const detail = new OrganizationDetailPage(page);
+    const userContext = userWithOrgMemberships({ isPlatformAdmin: false });
+    await data.users.interceptGetUserContextRequest({ getUserContext: () => userContext });
+    await data.organizations.interceptDeleteOrganization({
+      onDeleted: (id) => {
+        userContext.organization_users = userContext.organization_users.filter(
+          (membership) => membership.organization_id !== id,
+        );
+      },
+    });
+    await data.agents.interceptGetAgentsRequest();
+    await page.goto(DETAIL_URL);
+
+    await detail.toggleSwitcher();
+    await expect(detail.switcherOption("AAI Labs")).toBeVisible();
+    await expect(detail.switcherOption("Globex")).toBeVisible();
+    await detail.toggleSwitcher();
+
+    const beforeDelete = await page.evaluate(() => performance.timeOrigin);
+    await detail.deleteOrganization("AAI Labs");
+    await expect(page.getByRole("heading", { name: "Your team" })).toBeVisible();
+
+    await detail.toggleSwitcher();
+    await expect(detail.switcherOption("Globex")).toBeVisible();
+    await expect(detail.switcherOption("AAI Labs")).toHaveCount(0);
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(beforeDelete);
   });
 });
 

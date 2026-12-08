@@ -281,10 +281,12 @@ export class OrganizationDataSupport {
     success = true,
     status = 409,
     detail = "The default organization cannot be deleted",
+    onDeleted,
   }: {
     success?: boolean;
     status?: number;
     detail?: string;
+    onDeleted?: (organizationId: string) => void;
   } = {}) {
     await this.page.route("**/api/v1/organizations/*", async (route) => {
       if (route.request().method() !== "DELETE") {
@@ -299,6 +301,8 @@ export class OrganizationDataSupport {
         });
         return;
       }
+      const organizationId = new URL(route.request().url()).pathname.split("/").pop()!;
+      onDeleted?.(organizationId);
       await route.fulfill({ status: 204 });
     });
   }

@@ -7,11 +7,13 @@ export class UserDataSupport {
 
   async interceptGetUserContextRequest({
     userContext,
+    getUserContext,
     unauthorized = false,
     status = 200,
     detail = "Unable to load user context",
   }: {
     userContext?: unknown;
+    getUserContext?: () => unknown;
     unauthorized?: boolean;
     status?: number;
     detail?: string;
@@ -35,7 +37,7 @@ export class UserDataSupport {
         status,
         contentType: "application/json",
         body: JSON.stringify(
-          status >= 400 ? { detail } : (userContext ?? UserContext),
+          status >= 400 ? { detail } : (getUserContext?.() ?? userContext ?? UserContext),
         ),
       });
     });
