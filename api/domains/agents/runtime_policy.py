@@ -70,15 +70,16 @@ def build_role_scope_policy_md() -> str:
 # delivers replies and scheduled runs itself. The policy that used to sit here routed explicit
 # sends through the deprecated `agentbarn-message` client and forbade the message tool in cron
 # runs; native agents read it as binding and refused work their gateway supports. Only the
-# runtime-neutral rule for an empty scheduled run remains.
+# runtime-neutral rule for an empty scheduled run remains. Use the token recognized by
+# both schedulers, not Hermes-specific aliases that OpenClaw may deliver as text.
 _SCHEDULED_RUNS_POLICY_MD = """
 ## Scheduled runs
 
 A scheduled run's final response is delivered to the job's destination. When a run
-has nothing worth sending, return exactly the silence marker your template already
-uses -- `[SILENT]`, `SILENT`, `NO_REPLY`, `NO REPLY`, or `HEARTBEAT_OK`, in any case;
-each suppresses delivery. Any other text is delivered, so never return a status
-line, an acknowledgement, or a "nothing to report" sentence in its place.
+has nothing worth sending, return exactly `NO_REPLY` and nothing else. Use this
+token even if the template or job instructions name a different silence marker.
+Return any reportable content as the final response. A status line, acknowledgement,
+or "nothing to report" sentence is deliverable text, not silence.
 
 Keep native scheduled delivery on the recorded origin or an explicitly configured
 native home target. At startup, select that home platform explicitly: the startup
