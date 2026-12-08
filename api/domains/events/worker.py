@@ -1,6 +1,9 @@
 import logging
+from threading import Lock
 from typing import Any
 from uuid import UUID
+
+from injector import Injector
 
 from api.core.utils import create_injector
 from api.domains.events.constants import EVENT_DELIVERY_PROCESSING_STALE_SECONDS
@@ -12,9 +15,21 @@ from api.infrastructure.dramatiq import first_arg_as_uuid
 
 logger = logging.getLogger(__name__)
 
+_injector: Injector | None = None
+_injector_lock = Lock()
+
+
+def _get_injector() -> Injector:
+    global _injector
+    # Dramatiq worker threads can receive their first messages concurrently.
+    with _injector_lock:
+        if _injector is None:
+            _injector = create_injector()
+        return _injector
+
 
 def _processor() -> EventDeliveryProcessor:
-    injector = create_injector()
+    injector = _get_injector()
     repository = injector.get(OutboxMessageRepository)
     try:
         handlers = injector.get(EventHandlerRegistry)
@@ -28,7 +43,7 @@ def _processor() -> EventDeliveryProcessor:
 
 
 def _repository() -> OutboxMessageRepository:
-    return create_injector().get(OutboxMessageRepository)
+    return _get_injector().get(OutboxMessageRepository)
 
 
 def process_event_delivery(delivery_id: UUID) -> bool:
