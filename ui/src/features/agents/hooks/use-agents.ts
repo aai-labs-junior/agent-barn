@@ -55,7 +55,7 @@ export function useAgents({ enabled = true }: { enabled?: boolean } = {}) {
 export function useFullAgents({ enabled = true }: { enabled?: boolean } = {}) {
   const orgApiBase = useOrganizationApiBase();
   const query = useQuery({
-    queryKey: [...agentsKey.all, "full-list", orgApiBase],
+    queryKey: agentsKey.list({ scope: { orgApiBase }, filters: { full: true } }),
     enabled,
     queryFn: async () => {
       const response = await api.get<PaginatedAgents>(`${orgApiBase}/agents?${firstPageQuery()}`, {

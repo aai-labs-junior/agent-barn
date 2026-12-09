@@ -8,14 +8,14 @@ import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organ
 import { AgentHealth, AgentHealthSchema } from "../schemas";
 import { agentsKey } from "../utils";
 
-const DEFAULT_HEALTH_REFETCH_MS = 10_000;
+export const AGENT_REFRESH_INTERVAL_MS = 10_000;
 
 /** `refetchIntervalMs` is for lists: each row polls on its own, so they poll slower than
  *  the Agent page, where one Agent is on screen. */
 export function useAgentHealth(
   agentId: string,
   enabled: boolean,
-  refetchIntervalMs: number = DEFAULT_HEALTH_REFETCH_MS,
+  refetchIntervalMs: number = AGENT_REFRESH_INTERVAL_MS,
 ) {
   const orgApiBase = useOrganizationApiBase();
   const query = useQuery({

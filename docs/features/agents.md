@@ -203,6 +203,14 @@ Integration readiness reconciliation preserves retryable image/configuration dia
 
 ## State model
 
+An open Agent's detail refreshes every 10 seconds, at the same pace as its
+health, and when the tab becomes visible again. Detail refresh continues while
+the Agent is stopped, so an external start can bring its health checks back.
+A lifecycle status change invalidates the Agent's health and Agent lists. A
+failed detail query suspends interval polling until a successful read, such as
+after regaining focus or using Retry. Managed updates and pending integration
+verification keep their faster five-second interval.
+
 ```text
 create Agent ───────────────────────→ STOPPED
 STOPPED or ERROR ───────── start ───→ RUNNING or ERROR

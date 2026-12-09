@@ -8,15 +8,9 @@ import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organ
 
 import { Agent, AgentSchema } from "../schemas";
 import { agentsKey } from "../utils";
+import { AGENT_REFRESH_INTERVAL_MS } from "./use-agent-health";
 
-/**
- * While a managed update runs, the detail query polls: the server's own
- * `updateInProgress` flag says when it has ended, and its status and
- * `lastManagedUpdate` say how. The query otherwise neither polls nor refetches
- * on focus, so without this the page would freeze on the 202's snapshot. The
- * server drops the flag by itself if the process running the update dies, so
- * this never polls forever.
- */
+// Managed updates and unverified integration changes need quicker feedback.
 const UPDATE_POLL_INTERVAL_MS = 5_000;
 
 export function useAgent(agentId: string) {
@@ -31,23 +25,36 @@ export function useAgent(agentId: string) {
       return response.data;
     },
     enabled: !!agentId,
-    refetchInterval: (query) => (query.state.data?.updateInProgress || (query.state.data?.status === "RUNNING"
-      && query.state.data.secrets?.some((secret) => secret.isolation?.generation != null && secret.isolation.applied == null)))
-      ? UPDATE_POLL_INTERVAL_MS : false,
+    refetchOnWindowFocus: true,
+    refetchInterval: ({ state: { data, error } }) => {
+      if (error) return false;
+      if (data?.updateInProgress || (data?.status === "RUNNING" && data.secrets?.some(
+        (secret) => secret.isolation?.generation != null && secret.isolation.applied == null,
+      ))) return UPDATE_POLL_INTERVAL_MS;
+      // Keep reading even when stopped: it can be started from another tab or the API.
+      return AGENT_REFRESH_INTERVAL_MS;
+    },
   });
 
-  // When an update ends, the restore points, the list card and the health
-  // read it touched are stale too.
+  const status = query.data?.status;
   const updateInProgress = query.data?.updateInProgress ?? false;
-  const wasInProgressRef = useRef(updateInProgress);
+  const previous = useRef({ agentId, status, updateInProgress });
   useEffect(() => {
-    if (wasInProgressRef.current && !updateInProgress) {
-      void queryClient.invalidateQueries({ queryKey: agentsKey.restorePoints(agentId) });
-      void queryClient.invalidateQueries({ queryKey: agentsKey.health(agentId) });
-      void queryClient.invalidateQueries({ queryKey: agentsKey.lists() });
+    const before = previous.current;
+    previous.current = { agentId, status, updateInProgress };
+    if (before.agentId !== agentId || !before.status || !status) return;
+
+    const updateEnded = before.updateInProgress && !updateInProgress;
+    // The page and its navigation can both observe this Agent. Reuse in-flight refetches.
+    const options = { cancelRefetch: false };
+    if (updateEnded) {
+      void queryClient.invalidateQueries({ queryKey: agentsKey.restorePoints(agentId) }, options);
     }
-    wasInProgressRef.current = updateInProgress;
-  }, [agentId, queryClient, updateInProgress]);
+    if (before.status !== status || updateEnded) {
+      void queryClient.invalidateQueries({ queryKey: agentsKey.health(agentId) }, options);
+      void queryClient.invalidateQueries({ queryKey: agentsKey.lists() }, options);
+    }
+  }, [agentId, queryClient, status, updateInProgress]);
 
   return {
     agent: query.data,
@@ -58,9 +65,8 @@ export function useAgent(agentId: string) {
 }
 
 /**
- * Reads the Agent now rather than from cache. The detail query polls managed updates and unverified
- * integration generations, so anything sending the Agent's own state back to the server
- * must build that request from a current read or be rejected as stale.
+ * Reads the Agent now rather than relying on the last poll. Anything sending the Agent's own
+ * state back to the server must build that request from a current read or be rejected as stale.
  */
 export function useFetchAgent() {
   const queryClient = useQueryClient();

@@ -41,6 +41,21 @@ export class AgentDetailPage {
     return this.page.getByTestId("agent-runtime-chip");
   }
 
+  async setVisibility(state: "hidden" | "visible") {
+    await this.page.evaluate((value) => {
+      Object.defineProperty(document, "visibilityState", { value, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+    }, state);
+  }
+
+  waitForAgentSummaries() {
+    return this.page.waitForResponse("**/api/v1/organizations/*/agents/summaries?*");
+  }
+
+  loadError(): Locator {
+    return this.page.getByText("We couldn't load this agent");
+  }
+
   /** A section link in the navigation panel beside the page. */
   sectionLink(name: string): Locator {
     return this.page.getByRole("complementary").getByRole("link", { name, exact: true });
